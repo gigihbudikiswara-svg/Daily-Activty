@@ -1,0 +1,448 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#243b53">
+<title>Daily Activity Report</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;background:#f2f5f9;color:#243447;
+  font-family:Arial,sans-serif
+}
+header{
+  background:#243b53;color:white;padding:25px 18px
+}
+header h1{margin:0 0 8px;font-size:25px}
+header p{margin:0;color:#d9e2ec;font-size:14px}
+main{max-width:850px;margin:22px auto;padding:0 14px}
+.card{
+  background:white;padding:19px;border-radius:15px;
+  margin-bottom:18px;box-shadow:0 3px 15px #0000000a
+}
+h2{font-size:19px;margin-top:0}
+label{display:block;font-size:14px;font-weight:bold;margin:12px 0 6px}
+input,textarea{
+  width:100%;padding:12px;border:1px solid #d5dce5;
+  border-radius:9px;font:inherit;background:white
+}
+textarea{min-height:80px;resize:vertical}
+button{
+  border:0;border-radius:9px;padding:13px 16px;
+  font-weight:bold;cursor:pointer;background:#2864dc;
+  color:white
+}
+button:disabled{opacity:.5;cursor:not-allowed}
+.secondary{background:#e9eef5;color:#243b53}
+.danger{background:#dc4545}
+.green{background:#16834a}
+.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.item{
+  border:1px solid #e2e8f0;padding:12px;
+  border-radius:12px;margin-top:13px
+}
+.item img{
+  width:100%;height:190px;object-fit:cover;
+  border-radius:9px;margin-top:10px
+}
+.meta{font-size:12px;color:#758397;margin:6px 0}
+.status{font-size:13px;margin-top:12px;white-space:pre-wrap}
+.stats{display:flex;gap:10px}
+.stat{
+  flex:1;background:#edf3fb;padding:14px;border-radius:10px
+}
+.stat strong{display:block;font-size:22px;color:#2864dc}
+small{color:#718096}
+footer{text-align:center;padding:22px;color:#8592a3;font-size:12px}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>📸 Daily Activity</h1>
+  <p>Catat aktivitasmu, dokumentasikan setiap momen.</p>
+</header>
+
+<main>
+
+<section class="card">
+  <h2>📊 Ringkasan Aktivitas</h2>
+  <div class="stats">
+    <div class="stat">
+      <strong id="total">0</strong>
+      <small>Total foto</small>
+    </div>
+    <div class="stat">
+      <strong id="days">0</strong>
+      <small>Tanggal aktivitas</small>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>➕ Tambah Aktivitas</h2>
+
+  <label>Tanggal aktivitas</label>
+  <input type="date" id="date">
+
+  <label>Judul aktivitas</label>
+  <input id="title" placeholder="Contoh: Pemeriksaan area gudang">
+
+  <label>Pilih banyak foto dari galeri</label>
+  <input id="gallery" type="file" accept="image/*" multiple>
+
+  <label>Ambil foto dari kamera HP</label>
+  <input id="camera" type="file" accept="image/*" capture="environment">
+
+  <p><small>Setiap foto akan menjadi satu aktivitas dengan deskripsi masing-masing.</small></p>
+
+  <div id="drafts"></div>
+
+  <div class="buttons">
+    <button id="saveBtn" onclick="saveAll()">Simpan Aktivitas</button>
+    <button class="secondary" onclick="clearDrafts()">Bersihkan pilihan</button>
+  </div>
+  <div id="formStatus" class="status"></div>
+</section>
+
+<section class="card">
+  <h2>📚 Riwayat Aktivitas</h2>
+  <div id="history"></div>
+</section>
+
+<section class="card">
+  <h2>📄 Export dan Kirim Laporan</h2>
+  <p>Semua aktivitas akan disusun berurutan ke dalam satu file Excel.</p>
+  <label>Nomor WhatsApp tujuan</label>
+  <input value="089602277633" disabled>
+  <div class="buttons">
+    <button class="green" id="exportBtn" onclick="exportExcel()">
+      Generate & Kirim Excel
+    </button>
+  </div>
+  <div id="exportStatus" class="status"></div>
+  <p><small>Setelah file dibuat, pilih WhatsApp pada menu berbagi HP dan pilih nomor penerima.</small></p>
+</section>
+
+</main>
+
+<footer>Daily Activity Report © 2026</footer>
+
+<script>
+const API_URL = "https://GANTI-DENGAN-URL-BACKEND.onrender.com";
+
+const STORAGE_KEY = "daily_activity_v1";
+const MAX_PHOTOS = 100;
+
+let activities = [];
+let drafts = [];
+
+try {
+  activities = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+} catch {
+  activities = [];
+}
+
+const $ = id => document.getElementById(id);
+
+$("date").value = new Date().toLocaleDateString("en-CA");
+
+function saveStorage() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(activities));
+    return true;
+  } catch {
+    alert("Penyimpanan browser penuh. Kurangi jumlah foto atau gunakan foto yang lebih kecil.");
+    return false;
+  }
+}
+
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      return reject(new Error("File bukan gambar."));
+    }
+
+    const reader = new FileReader();
+
+    reader.onerror = () => reject(new Error("Gagal membaca foto."));
+
+    reader.onload = event => {
+      const img = new Image();
+
+      img.onerror = () => reject(new Error("Foto tidak dapat dibuka."));
+
+      img.onload = () => {
+        const maxWidth = 1000;
+        const scale = Math.min(1, maxWidth / img.width);
+
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+
+        canvas.getContext("2d").drawImage(
+          img, 0, 0, canvas.width, canvas.height
+        );
+
+        resolve(canvas.toDataURL("image/jpeg", 0.65));
+      };
+
+      img.src = event.target.result;
+    };
+
+    reader.readAsDataURL(file);
+  });
+}
+
+async function addFiles(files) {
+  if (drafts.length + activities.length + files.length > MAX_PHOTOS) {
+    alert("Maksimal 100 foto dalam satu penyimpanan.");
+    return;
+  }
+
+  $("formStatus").textContent = "Memproses foto...";
+
+  for (const file of files) {
+    try {
+      const photo = await compressImage(file);
+
+      drafts.push({
+        id: crypto.randomUUID(),
+        photo,
+        description: ""
+      });
+
+    } catch (error) {
+      alert(error.message);
+    }
+  }
+
+  renderDrafts();
+  $("formStatus").textContent = drafts.length + " foto siap diberi deskripsi.";
+}
+
+$("gallery").addEventListener("change", async event => {
+  await addFiles(Array.from(event.target.files || []));
+  event.target.value = "";
+});
+
+$("camera").addEventListener("change", async event => {
+  await addFiles(Array.from(event.target.files || []));
+  event.target.value = "";
+});
+
+function renderDrafts() {
+  const container = $("drafts");
+  container.innerHTML = "";
+
+  drafts.forEach((draft, index) => {
+    const box = document.createElement("div");
+    box.className = "item";
+
+    const heading = document.createElement("strong");
+    heading.textContent = "Foto " + (index + 1);
+
+    const img = document.createElement("img");
+    img.src = draft.photo;
+
+    const label = document.createElement("label");
+    label.textContent = "Deskripsi foto";
+
+    const textarea = document.createElement("textarea");
+    textarea.placeholder = "Jelaskan aktivitas pada foto ini...";
+    textarea.value = draft.description;
+    textarea.addEventListener("input", () => {
+      draft.description = textarea.value;
+    });
+
+    const remove = document.createElement("button");
+    remove.className = "danger";
+    remove.textContent = "Hapus foto";
+    remove.onclick = () => {
+      drafts = drafts.filter(x => x.id !== draft.id);
+      renderDrafts();
+    };
+
+    box.append(heading, img, label, textarea, remove);
+    container.appendChild(box);
+  });
+}
+
+function clearDrafts() {
+  drafts = [];
+  renderDrafts();
+  $("gallery").value = "";
+  $("camera").value = "";
+  $("formStatus").textContent = "";
+}
+
+function saveAll() {
+  const date = $("date").value;
+  const title = $("title").value.trim();
+
+  if (!date || !title) {
+    alert("Tanggal dan judul harus diisi.");
+    return;
+  }
+
+  if (!drafts.length) {
+    alert("Pilih atau ambil foto terlebih dahulu.");
+    return;
+  }
+
+  if (drafts.some(x => !x.description.trim())) {
+    alert("Semua foto harus memiliki deskripsi.");
+    return;
+  }
+
+  const newItems = drafts.map(d => ({
+    id: d.id,
+    date,
+    title,
+    description: d.description.trim(),
+    photo: d.photo
+  }));
+
+  const previous = activities;
+  activities = [...activities, ...newItems];
+
+  if (!saveStorage()) {
+    activities = previous;
+    return;
+  }
+
+  clearDrafts();
+  $("title").value = "";
+  $("formStatus").textContent = "Aktivitas berhasil disimpan!";
+  renderHistory();
+}
+
+function renderHistory() {
+  const container = $("history");
+  container.innerHTML = "";
+
+  const sorted = [...activities].sort((a,b) =>
+    b.date.localeCompare(a.date)
+  );
+
+  if (!sorted.length) {
+    container.textContent = "Belum ada aktivitas.";
+  }
+
+  sorted.forEach(item => {
+    const box = document.createElement("div");
+    box.className = "item";
+
+    const heading = document.createElement("strong");
+    heading.textContent = item.title;
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = item.date;
+
+    const img = document.createElement("img");
+    img.src = item.photo;
+
+    const desc = document.createElement("p");
+    desc.textContent = item.description;
+
+    const del = document.createElement("button");
+    del.className = "danger";
+    del.textContent = "Hapus";
+    del.onclick = () => {
+      if (!confirm("Hapus aktivitas ini?")) return;
+      activities = activities.filter(x => x.id !== item.id);
+      saveStorage();
+      renderHistory();
+    };
+
+    box.append(heading, meta, img, desc, del);
+    container.appendChild(box);
+  });
+
+  $("total").textContent = activities.length;
+  $("days").textContent = new Set(activities.map(x => x.date)).size;
+}
+
+async function exportExcel() {
+  if (!activities.length) {
+    alert("Belum ada aktivitas untuk dibuat menjadi Excel.");
+    return;
+  }
+
+  const button = $("exportBtn");
+  const status = $("exportStatus");
+
+  button.disabled = true;
+  status.textContent = "Sedang membuat file Excel...";
+
+  try {
+    const response = await fetch(API_URL + "/api/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activities })
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || "Gagal membuat Excel.");
+    }
+
+    const blob = await response.blob();
+
+    const filename = "Daily-Activity-" +
+      new Date().toISOString().slice(0,10) + ".xlsx";
+
+    const file = new File(
+      [blob],
+      filename,
+      { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }
+    );
+
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        files: [file],
+        title: "Daily Activity Report",
+        text: "Laporan Daily Activity. Tujuan: 089602277633"
+      });
+
+      status.textContent =
+        "Menu berbagi telah dibuka. Pilih WhatsApp, pilih penerima, lalu tekan Kirim.";
+    } else {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      status.textContent =
+        "Excel berhasil diunduh. Silakan lampirkan file tersebut di WhatsApp.";
+
+      window.open(
+        "https://wa.me/6289602277633?text=" +
+        encodeURIComponent("Halo, berikut laporan Daily Activity saya."),
+        "_blank"
+      );
+    }
+
+  } catch (error) {
+    if (error.name === "AbortError") {
+      status.textContent = "Berbagi dibatalkan. File belum dikirim.";
+    } else {
+      status.textContent = "Terjadi kesalahan: " + error.message;
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+renderHistory();
+</script>
+
+</body>
+</html>
